@@ -1,0 +1,13 @@
+services:
+  notes-api:
+    build:
+      context: .
+      args:
+        APP_VERSION: "1.0.0"
+    image: notes-api:local
+    container_name: notes-api
+    ports: ["8000:8000"]
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }

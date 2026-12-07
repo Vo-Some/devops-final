@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    name: Unit tests (pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements-dev.txt
+      - run: pytest -v
+
+  build:
+    name: Build image + smoke test + Trivy
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Docker image (multi-stage)
+        run: docker build --build-arg APP_VERSION=${{ github.sha }} -t notes-api:${{ github.sha }} .
+      - name: Image size
+        run: docker images notes-api
+      - name: Smoke test — GET / must return 200
+        run: |
+          docker run -d --name smoke -p 8000:8000 notes-api:${{ github.sha }}
+          for i in $(seq 1 20); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8000/ || true)
+            [ "$code" = "200" ] && echo "OK: / returned 200" && exit 0
+            sleep 1
+          done
+          echo "FAIL: / returned '$code'"; docker logs smoke; exit 1
+      - name: Container logs (structured JSON)
+        if: always()
+        run: docker logs smoke || true
+      - name: Trivy vulnerability scan (fail on fixable CRITICAL)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.65.0 \
+            image --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress \
+            notes-api:${{ github.sha }}
